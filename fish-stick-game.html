@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fischstäbchen Flyer</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background: linear-gradient(to bottom, #87CEEB 0%, #4A90E2 100%);
+            font-family: 'Arial', sans-serif;
+            overflow: hidden;
+        }
+
+        #gameContainer {
+            position: relative;
+            box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+        }
+
+        canvas {
+            display: block;
+            background: linear-gradient(to bottom, #87CEEB 0%, #B0E0E6 50%, #4A90E2 100%);
+            border: 4px solid #2C3E50;
+            border-radius: 10px;
+        }
+
+        #startScreen, #gameOverScreen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            background: rgba(0, 0, 0, 0.7);
+            color: white;
+            border-radius: 10px;
+        }
+
+        h1 {
+            font-size: 48px;
+            margin-bottom: 20px;
+            text-shadow: 3px 3px 6px rgba(0, 0, 0, 0.5);
+        }
+
+        p {
+            font-size: 20px;
+            margin-bottom: 30px;
+            text-align: center;
+            padding: 0 20px;
+        }
+
+        button {
+            padding: 15px 40px;
+            font-size: 24px;
+            background: #FF6B35;
+            color: white;
+            border: none;
+            border-radius: 10px;
+            cursor: pointer;
+            transition: all 0.3s;
+            box-shadow: 0 5px 15px rgba(0, 0, 0, 0.3);
+        }
+
+        button:hover {
+            background: #FF8555;
+            transform: translateY(-2px);
+            box-shadow: 0 7px 20px rgba(0, 0, 0, 0.4);
+        }
+
+        button:active {
+            transform: translateY(0);
+        }
+
+        .hidden {
+            display: none !important;
+        }
+
+        #score {
+            font-size: 28px;
+            margin-top: 15px;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas" width="480" height="640"></canvas>
+
+        <div id="startScreen">
+            <h1>🐟 Fischstäbchen Flyer 🐟</h1>
+            <p>Klicke oder drücke LEERTASTE zum Fliegen!<br>Weiche den Hindernissen aus!</p>
+            <button id="startBtn">Start</button>
+        </div>
+
+        <div id="gameOverScreen" class="hidden">
+            <h1>Game Over!</h1>
+            <p id="finalScore"></p>
+            <button id="restartBtn">Nochmal spielen</button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const startScreen = document.getElementById('startScreen');
+        const gameOverScreen = document.getElementById('gameOverScreen');
+        const startBtn = document.getElementById('startBtn');
+        const restartBtn = document.getElementById('restartBtn');
+        const finalScoreElement = document.getElementById('finalScore');
+
+        // Game variables
+        let gameRunning = false;
+        let score = 0;
+        let frames = 0;
+
+        // Fish stick (player)
+        const fishStick = {
+            x: 100,
+            y: canvas.height / 2,
+            width: 60,
+            height: 20,
+            velocity: 0,
+            gravity: 0.5,
+            jump: -9,
+            rotation: 0
+        };
+
+        // Obstacles
+        let obstacles = [];
+        const obstacleWidth = 60;
+        const obstacleGap = 180;
+        const obstacleSpeed = 3;
+
+        // Game functions
+        function drawFishStick() {
+            ctx.save();
+            ctx.translate(fishStick.x + fishStick.width / 2, fishStick.y + fishStick.height / 2);
+            ctx.rotate(fishStick.rotation);
+
+            // Fish stick body (breaded)
+            ctx.fillStyle = '#D2691E';
+            ctx.fillRect(-fishStick.width / 2, -fishStick.height / 2, fishStick.width, fishStick.height);
+
+            // Breading texture
+            ctx.fillStyle = '#F4A460';
+            for (let i = 0; i < 8; i++) {
+                ctx.fillRect(-fishStick.width / 2 + i * 8, -fishStick.height / 2 + 2, 4, 3);
+                ctx.fillRect(-fishStick.width / 2 + i * 8 + 4, -fishStick.height / 2 + 8, 4, 3);
+                ctx.fillRect(-fishStick.width / 2 + i * 8, -fishStick.height / 2 + 14, 4, 3);
+            }
+
+            // Fish inside (slightly visible)
+            ctx.fillStyle = '#FFE4B5';
+            ctx.fillRect(-fishStick.width / 2 + 5, -fishStick.height / 2 + 5, 10, 10);
+
+            // Eye
+            ctx.fillStyle = 'black';
+            ctx.beginPath();
+            ctx.arc(-fishStick.width / 2 + 15, -fishStick.height / 2 + 10, 3, 0, Math.PI * 2);
+            ctx.fill();
+
+            ctx.restore();
+        }
+
+        function drawObstacle(obstacle) {
+            // Top obstacle (seaweed/kelp)
+            ctx.fillStyle = '#2D5016';
+            ctx.fillRect(obstacle.x, 0, obstacleWidth, obstacle.top);
+            ctx.fillStyle = '#3D6B1F';
+            ctx.fillRect(obstacle.x + 5, 0, obstacleWidth - 10, obstacle.top);
+
+            // Add some texture
+            ctx.strokeStyle = '#1F3A0D';
+            ctx.lineWidth = 2;
+            for (let i = 0; i < obstacle.top; i += 20) {
+                ctx.beginPath();
+                ctx.moveTo(obstacle.x + 10, i);
+                ctx.lineTo(obstacle.x + 50, i + 15);
+                ctx.stroke();
+            }
+
+            // Bottom obstacle (seaweed/kelp)
+            ctx.fillStyle = '#2D5016';
+            ctx.fillRect(obstacle.x, obstacle.bottom, obstacleWidth, canvas.height - obstacle.bottom);
+            ctx.fillStyle = '#3D6B1F';
+            ctx.fillRect(obstacle.x + 5, obstacle.bottom, obstacleWidth - 10, canvas.height - obstacle.bottom);
+
+            // Add some texture
+            for (let i = obstacle.bottom; i < canvas.height; i += 20) {
+                ctx.beginPath();
+                ctx.moveTo(obstacle.x + 10, i);
+                ctx.lineTo(obstacle.x + 50, i + 15);
+                ctx.stroke();
+            }
+        }
+
+        function drawBackground() {
+            // Water bubbles
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.3)';
+            for (let i = 0; i < 5; i++) {
+                const bubbleX = (frames * 0.5 + i * 100) % canvas.width;
+                const bubbleY = (frames * 0.3 + i * 120) % canvas.height;
+                ctx.beginPath();
+                ctx.arc(bubbleX, bubbleY, 5 + i, 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+
+        function drawScore() {
+            ctx.fillStyle = 'white';
+            ctx.strokeStyle = 'black';
+            ctx.lineWidth = 3;
+            ctx.font = 'bold 40px Arial';
+            ctx.textAlign = 'center';
+            ctx.strokeText(score, canvas.width / 2, 60);
+            ctx.fillText(score, canvas.width / 2, 60);
+        }
+
+        function updateFishStick() {
+            fishStick.velocity += fishStick.gravity;
+            fishStick.y += fishStick.velocity;
+
+            // Rotation based on velocity
+            fishStick.rotation = Math.min(Math.max(fishStick.velocity * 0.05, -0.5), 0.5);
+
+            // Boundary check
+            if (fishStick.y + fishStick.height > canvas.height || fishStick.y < 0) {
+                gameOver();
+            }
+        }
+
+        function updateObstacles() {
+            // Add new obstacles
+            if (frames % 90 === 0) {
+                const topHeight = Math.random() * (canvas.height - obstacleGap - 200) + 100;
+                obstacles.push({
+                    x: canvas.width,
+                    top: topHeight,
+                    bottom: topHeight + obstacleGap,
+                    scored: false
+                });
+            }
+
+            // Move and check obstacles
+            for (let i = obstacles.length - 1; i >= 0; i--) {
+                obstacles[i].x -= obstacleSpeed;
+
+                // Check collision
+                if (
+                    fishStick.x + fishStick.width > obstacles[i].x &&
+                    fishStick.x < obstacles[i].x + obstacleWidth &&
+                    (fishStick.y < obstacles[i].top || fishStick.y + fishStick.height > obstacles[i].bottom)
+                ) {
+                    gameOver();
+                }
+
+                // Score point
+                if (!obstacles[i].scored && obstacles[i].x + obstacleWidth < fishStick.x) {
+                    obstacles[i].scored = true;
+                    score++;
+                }
+
+                // Remove off-screen obstacles
+                if (obstacles[i].x + obstacleWidth < 0) {
+                    obstacles.splice(i, 1);
+                }
+            }
+        }
+
+        function gameLoop() {
+            if (!gameRunning) return;
+
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            drawBackground();
+            updateFishStick();
+            updateObstacles();
+
+            obstacles.forEach(drawObstacle);
+            drawFishStick();
+            drawScore();
+
+            frames++;
+            requestAnimationFrame(gameLoop);
+        }
+
+        function jump() {
+            if (gameRunning) {
+                fishStick.velocity = fishStick.jump;
+            }
+        }
+
+        function startGame() {
+            gameRunning = true;
+            score = 0;
+            frames = 0;
+            obstacles = [];
+            fishStick.y = canvas.height / 2;
+            fishStick.velocity = 0;
+            fishStick.rotation = 0;
+            startScreen.classList.add('hidden');
+            gameOverScreen.classList.add('hidden');
+            gameLoop();
+        }
+
+        function gameOver() {
+            gameRunning = false;
+            finalScoreElement.textContent = `Punkte: ${score}`;
+            gameOverScreen.classList.remove('hidden');
+        }
+
+        // Event listeners
+        startBtn.addEventListener('click', startGame);
+        restartBtn.addEventListener('click', startGame);
+
+        canvas.addEventListener('click', jump);
+        document.addEventListener('keydown', (e) => {
+            if (e.code === 'Space') {
+                e.preventDefault();
+                jump();
+            }
+        });
+    </script>
+</body>
+</html>
